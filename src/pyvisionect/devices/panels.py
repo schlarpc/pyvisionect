@@ -333,11 +333,23 @@ def panel_for(
     return replace(DEFAULT_PANEL, display_type=display_type)
 
 
-def driver_for(display_type: int) -> Driver:
-    """Driver spec for a raw ``DisplayType``."""
+def driver_for(
+    display_type: int,
+    *,
+    width: int | None = None,
+    height: int | None = None,
+    num_displays: int | None = None,
+) -> Driver:
+    """Driver spec for a raw ``DisplayType``.
+
+    Takes the same optional reported size as :func:`panel_for`, so that an
+    unknown type gets the same driver from both.
+    """
     name = DISPLAY_TYPE_DRIVER.get(display_type)
     if name is None:
-        name = panel_for(display_type).driver
+        name = panel_for(
+            display_type, width=width, height=height, num_displays=num_displays
+        ).driver
     return DRIVERS.get(name, DRIVERS["unknown"])
 
 

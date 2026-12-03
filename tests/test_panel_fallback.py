@@ -157,3 +157,13 @@ def test_type_1_is_600x800_only_when_reported_width_is_800() -> None:
 )
 def test_driver_for_size_matches_vendor(size: tuple[int, int], driver: str) -> None:
     assert driver_for_size(*size) == driver
+
+
+def test_driver_for_agrees_with_panel_for_given_a_reported_size():
+    from pyvisionect.devices.panels import driver_for, panel_for
+
+    unknown = 0x12345678
+    sized = dict(width=1024, height=758, num_displays=1)
+    assert driver_for(unknown).name == panel_for(unknown).driver == "eink-flip"
+    assert driver_for(unknown, **sized).name == "eink-generic"
+    assert driver_for(unknown, **sized).name == panel_for(unknown, **sized).driver
