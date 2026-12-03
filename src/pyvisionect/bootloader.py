@@ -4,7 +4,7 @@ A Visionect frame told to reboot dials the server *before* its application
 runs, and speaks a different protocol from the one ``pyvisionect`` handles. Left
 unanswered it gives up and boots; answered with an offer and a firmware file it
 flashes the file. This module is that conversation and nothing else: bytes in,
-bytes out, a clock handed in by the caller. No sockets, no asyncio, no Flask.
+bytes out, a clock handed in by the caller. No sockets, no asyncio.
 Like ``pyvisionect.session.DeviceConnection``, ``feed_at`` returns events,
 ``drain`` returns bytes to send, and ``advance`` runs the timers.
 
