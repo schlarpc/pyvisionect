@@ -329,6 +329,15 @@ def test_joan_6_display_type_is_recognised() -> None:
     assert driver_for(0x501100EB).name == "eink-generic"
 
 
+@pytest.mark.parametrize("display_type", [6, 8, 9])
+def test_six_inch_display_types_are_1024x758(display_type: int) -> None:
+    # Vendor server 9.2.0 sends 6, 8 (EINK_6_0_C219) and 9 (EINK_6_0_C246)
+    # down the same 1024x758 arm of SetupDisplaysType.
+    panel = panel_for(display_type)
+    assert (panel.width, panel.height, panel.displays) == (1024, 758, 1)
+    assert panel.driver == "eink-generic"
+
+
 def test_connect_reason_name() -> None:
     assert StatusPacket(records=[(0, 1)]).connect_reason_name == "reboot"
     assert StatusPacket(records=[(0, 2)]).connect_reason_name == "wakeup"

@@ -194,6 +194,11 @@ PANELS: dict[int, Panel] = {
     0x7FFFFFFD: Panel(80, 32, 1, "eink-generic"),
     1: Panel(600, 800, 1, "eink-generic"),
     6: Panel(1024, 758, 1, "eink-generic"),
+    # 8 (EINK_6_0_C219) and 9 (EINK_6_0_C246) are 6" panels and share type 6's
+    # 1024x758 arm in device-config.SetupDisplaysType (config.go:234-237) in
+    # visionect/visionect-server-v3:9.2.0, /opt/visionect/vss/bin/vss.
+    8: Panel(1024, 758, 1, "eink-generic"),
+    9: Panel(1024, 758, 1, "eink-generic"),
     # Joan 6, reported in issue #3 and confirmed on real hardware. The vendor has
     # no row for it (visionect/visionect-server-v3:9.2.0, sha256:7f666db9...,
     # /opt/visionect/vss/bin/vss: no case in status.(*DisplayType).String /
@@ -206,8 +211,6 @@ PANELS: dict[int, Panel] = {
     0x501100EB: Panel(1024, 758, 1, "eink-generic"),
     2: Panel(1200, 825, 1, "eink-generic"),
     7: Panel(1200, 825, 1, "eink-generic"),
-    8: Panel(1200, 825, 1, "eink-generic"),
-    9: Panel(1200, 825, 1, "eink-generic"),
     10: Panel(1200, 825, 1, "eink-generic"),
     11: Panel(1200, 825, 1, "eink-generic"),
     0xA30500F3: Panel(1200, 825, 1, "eink-generic"),
