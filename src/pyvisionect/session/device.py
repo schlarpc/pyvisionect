@@ -214,8 +214,21 @@ class DeviceState:
 
     @property
     def panel(self) -> Panel:
-        """Modelled geometry, from the raw ``DisplayType`` with a default row."""
-        return panel_for(self.display_type if self.display_type is not None else -1)
+        """Modelled geometry for this device, as the vendor server would model it.
+
+        From the raw ``DisplayType`` when it has a :data:`PANELS` row, else
+        from the size and display count the device reports in its status,
+        else the hard-coded default row. See :func:`panel_for`.
+        """
+        status = self.last_status
+        if status is None:
+            return panel_for(-1)
+        return panel_for(
+            status.display_type if status.display_type is not None else -1,
+            width=status.display_width,
+            height=status.display_height,
+            num_displays=status.number_of_supported_displays,
+        )
 
     @property
     def hardware_name_id(self) -> int | None:
