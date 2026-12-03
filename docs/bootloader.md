@@ -32,6 +32,7 @@ def firmware_handler(build, firmware, device_id):
             reader, writer, hello_bytes,
             firmware=firmware, build=build, device_id=device_id,
             on_events=lambda events: print(events),
+            # allow_unpinned=True,  # only to flash a build with no SHA-256 pin
         )
         if session.state is State.FAILED:
             print(session.error, "records sent:", session.sent_any_record)
@@ -67,6 +68,13 @@ server.on_bootloader = firmware_handler(build, firmware, device_id)
 conn.reboot()
 await server.flush(device_id)
 ```
+
+`run_bootloader` only flashes builds with a SHA-256 pin in
+`pyvisionect.io.firmware.KNOWN_SHA256` (`build.pinned`): the two measured on
+hardware. Any other build came over plain HTTP with nothing to check it
+against, and a substituted file could stop a flash part way, so it raises
+`RepositoryError` before sending anything unless the caller passes
+`allow_unpinned=True`.
 
 The application owns the pending-request timeout and final verification.
 On a subsequent `StatusReceived` for this device, compare the status fields

@@ -83,6 +83,11 @@ class Build:
     def checksum_hex(self) -> str:
         return f"{self.checksum:08x}"
 
+    @property
+    def pinned(self) -> bool:
+        """Whether a trusted SHA-256 for this build is in ``KNOWN_SHA256``."""
+        return self.checksum in KNOWN_SHA256
+
     def validate_firmware(self, data: bytes) -> None:
         """Check record structure and the trusted digest, when one is known.
 
@@ -428,7 +433,7 @@ class FirmwareRepository:
             raise RepositoryError(
                 f"the downloaded firmware is not a file the frame accepts ({exc}); not used"
             ) from exc
-        if build.checksum not in KNOWN_SHA256:
+        if not build.pinned:
             logger.warning(
                 "firmware %s has no trusted digest; downloaded SHA-256: %s",
                 build.checksum_hex,

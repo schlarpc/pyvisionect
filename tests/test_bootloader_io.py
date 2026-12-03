@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 from dataclasses import replace
 
 import pytest
@@ -23,7 +24,11 @@ CONFIG = bl.SessionConfig(hello_timeout_s=0.2, settle_s=0.01, ack_timeout_s=0.2)
 
 @pytest.fixture(autouse=True)
 def synthetic_firmware(monkeypatch):
-    monkeypatch.setattr("pyvisionect.io.firmware.KNOWN_SHA256", {})
+    # Pin the synthetic file so the default (pinned-only) path is exercised.
+    monkeypatch.setattr(
+        "pyvisionect.io.firmware.KNOWN_SHA256",
+        {BUILD.checksum: hashlib.sha256(DATA).hexdigest()},
+    )
 
 
 async def close_writer(writer):
@@ -33,7 +38,7 @@ async def close_writer(writer):
 
 
 async def start_transfer(*, build=BUILD, device_id=DEVICE_ID, config=CONFIG,
-                         on_events=None, firmware=DATA, tasks=None):
+                         on_events=None, firmware=DATA, tasks=None, **kwargs):
     loop = asyncio.get_running_loop()
     result = loop.create_future()
 
@@ -43,7 +48,7 @@ async def start_transfer(*, build=BUILD, device_id=DEVICE_ID, config=CONFIG,
         try:
             session = await run_bootloader(
                 reader, writer, head, firmware=firmware, build=build,
-                device_id=device_id, config=config, on_events=on_events,
+                device_id=device_id, config=config, on_events=on_events, **kwargs,
             )
             result.set_result(session)
         except BaseException as exc:
@@ -221,5 +226,34 @@ def test_bootloader_routing_preserves_normal_connections():
             assert server.stats.identified == 1
             await close_writer(writer)
         finally:
+            await server.close(abort=True)
+    asyncio.run(asyncio.wait_for(scenario(), 5))
+
+
+@pytest.mark.parametrize("allow", [False, True])
+def test_unpinned_builds_need_an_explicit_opt_in(allow, monkeypatch):
+    monkeypatch.setattr("pyvisionect.io.firmware.KNOWN_SHA256", {})
+
+    async def scenario():
+        server, reader, writer, result = await start_transfer(allow_unpinned=allow)
+        try:
+            writer.write(REAL_HELLO)
+            await writer.drain()
+            if not allow:
+                with pytest.raises(RepositoryError, match="allow_unpinned"):
+                    await asyncio.wait_for(result, 2)
+                assert await asyncio.wait_for(reader.read(), 2) == b""
+                return
+            assert await reader.readexactly(16) == REAL_OFFER
+            assert await reader.readexactly(40) == DATA[:40]
+            writer.write(bl.encode_ack(1))
+            await writer.drain()
+            assert await reader.readexactly(56) == DATA[40:]
+            writer.write(bl.encode_ack(2))
+            await writer.drain()
+            session = await asyncio.wait_for(result, 2)
+            assert session.state is bl.State.DONE
+        finally:
+            await close_writer(writer)
             await server.close(abort=True)
     asyncio.run(asyncio.wait_for(scenario(), 5))

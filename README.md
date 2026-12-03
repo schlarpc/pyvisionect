@@ -916,7 +916,8 @@ in a worker thread (`asyncio.to_thread`); `builds()` and `cached_file(build)`
 read only the cache. `compatible(...)` filters the list by hardware revision,
 hardware name id and display id, newest first. Choose the target explicitly.
 The repository uses plain HTTP. The two measured builds have SHA-256 pins;
-other files receive structural validation only.
+other files receive structural validation only, so `run_bootloader` refuses an
+unpinned build unless you pass `allow_unpinned=True`.
 
 Install the handler and load the complete file before calling `conn.reboot()`
 and flushing the normal connection. Consume each authorized request once so a

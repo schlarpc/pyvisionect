@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable
 
 from ..bootloader import BootloaderSession, Event, Hello, SessionConfig, State
-from .firmware import Build
+from .firmware import Build, RepositoryError
 
 __all__ = ["run_bootloader"]
 
@@ -45,6 +45,7 @@ async def run_bootloader(
     on_events: Callable[[list[Event]], None] | None = None,
     config: SessionConfig | None = None,
     clock: Callable[[], float] = time.monotonic,
+    allow_unpinned: bool = False,
 ) -> BootloaderSession:
     """Transfer firmware on a connection handed to ``on_bootloader``.
 
@@ -53,6 +54,14 @@ async def run_bootloader(
     family, hardware revision, hardware name and display must all match
     before an offer is sent. Firmware must pass structural validation and
     any known SHA-256 pin before the connection is used.
+
+    Only builds with a SHA-256 pin in
+    :data:`pyvisionect.io.firmware.KNOWN_SHA256` are flashed by default. Those
+    are the builds measured on hardware; anything else came over plain HTTP
+    with nothing to check it against, so a substituted file could interrupt
+    a flash part way. ``allow_unpinned=True`` is the explicit opt-in to flash
+    such a build anyway; without it ``RepositoryError`` is raised before
+    anything is sent.
 
     Returns the session in ``DONE`` or ``FAILED``. Inspect ``error``, ``acked``
     and ``sent_any_record`` on failure. Protocol and network errors stop the
@@ -68,6 +77,11 @@ async def run_bootloader(
         if len(device_id) != 16:
             raise ValueError("device_id must contain 16 bytes")
         build.validate_firmware(firmware)
+        if not build.pinned and not allow_unpinned:
+            raise RepositoryError(
+                f"firmware {build.checksum_hex} has no trusted SHA-256 pin; "
+                "pass allow_unpinned=True to flash it anyway"
+            )
         session = BootloaderSession(
             firmware, build.checksum,
             accept_hello=lambda hello: _hello_refusal(build, device_id, hello),
