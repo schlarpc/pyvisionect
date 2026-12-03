@@ -45,14 +45,6 @@ def test_data_after_done_flips_state_to_failed():
     assert s.state is bl.State.FAILED
 
 
-def test_space_word_is_not_checked():
-    # Word 4 is StartV3.Space per docs/firmware.md: 0x000a0000 = 655360 bytes.
-    big = make_firmware([b"z" * 60000] * 11)  # ~660 KB, more than Space
-    s = bl.BootloaderSession(big, 1)
-    events = s.feed_at(REAL_HELLO, 0)
-    assert any(isinstance(e, bl.OfferSent) for e in events)
-
-
 def test_handler_exception_is_not_logged_or_counted():
     async def scenario():
         async def boom(reader, writer, head):

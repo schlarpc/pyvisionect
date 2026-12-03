@@ -458,3 +458,22 @@ def test_walk_refuses_sixteen_or_more_bytes_of_padding() -> None:
     assert bl.walk_firmware(_record(1, bl.FLAGS_LAST, bytes(16), padding=15))
     with pytest.raises(bl.BootloaderError, match="padding"):
         bl.walk_firmware(_record(1, bl.FLAGS_LAST, bytes(16), padding=16))
+
+
+def test_an_image_larger_than_the_frames_space_gets_no_offer() -> None:
+    space = bl.parse_hello(REAL_HELLO).space
+    assert space == 655360
+    big = make_firmware([bytes(65520)] * 11)  # 720896 bytes with headers
+    f = Frame(big)
+    f.feed(REAL_HELLO)
+    assert f.session.state is bl.State.FAILED
+    assert f.sent == b""
+    assert "room for 655360" in f.session.error
+    assert not any(isinstance(e, bl.OfferSent) for e in f.events)
+
+
+def test_an_image_that_exactly_fits_is_offered() -> None:
+    hello = replace(bl.parse_hello(REAL_HELLO), space=len(firmware(2)))
+    f = Frame(firmware(2))
+    f.feed(bl.encode_hello(hello))
+    assert f.session.state is bl.State.SETTLING

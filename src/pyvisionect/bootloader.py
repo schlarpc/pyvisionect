@@ -134,7 +134,7 @@ class Hello:
     hardware: tuple[int, int, int]
     display_id: int
     space: int
-    """Bytes the frame has for the image."""
+    """Bytes the frame has for the image; a larger file is refused before the offer."""
     hardware_word: int = 0xFFFFFFFF
     hw_fw_interface: int = 0
     heartbeat_interval: int = 0x1E
@@ -405,8 +405,9 @@ class BootloaderSession:
     ``now`` is any monotonic clock, supplied by the caller. ``feed_eof(now)``
     reports that the frame closed the connection.
 
-    ``accept_hello`` may refuse a hello (wrong hardware, wrong device) by
-    returning a reason; the session then fails having sent nothing at all.
+    A hello whose ``Space`` is smaller than the firmware file is refused, and
+    ``accept_hello`` may refuse one (wrong hardware, wrong device) by returning
+    a reason; either way the session fails having sent nothing at all.
     """
 
     def __init__(
@@ -524,6 +525,16 @@ class BootloaderSession:
             return False
         self.hello = hello
         events.append(HelloReceived(hello))
+        if len(self._firmware) > hello.space:
+            # The vendor gateway refuses here too ("no enough space on device").
+            events.extend(
+                self._fail(
+                    f"the firmware is {len(self._firmware)} bytes but the frame has "
+                    f"room for {hello.space}",
+                    now,
+                )
+            )
+            return False
         if self._accept_hello is not None:
             refusal = self._accept_hello(hello)
             if refusal:
