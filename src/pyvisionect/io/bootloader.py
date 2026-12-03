@@ -82,14 +82,19 @@ async def run_bootloader(
             data = session.drain()
             if data:
                 writer.write(data)
-                await asyncio.wait_for(writer.drain(), session.config.ack_timeout_s)
+                async with asyncio.timeout(session.config.ack_timeout_s):
+                    await writer.drain()
 
+        # asyncio.timeout, not wait_for: before Python 3.12, wait_for can turn
+        # a cancellation that lands as its timeout fires into a TimeoutError,
+        # which the read loop below would swallow and carry on flashing.
         try:
             emit(session.feed_at(first, clock()))
             while not session.finished:
                 await flush()
                 try:
-                    data = await asyncio.wait_for(reader.read(65536), 0.05)
+                    async with asyncio.timeout(0.05):
+                        data = await reader.read(65536)
                 except TimeoutError:
                     data = None
                 now = clock()
