@@ -482,6 +482,21 @@ class StatusPacket:
         return self.raw.get(8)
 
     @property
+    def number_of_supported_displays(self) -> int | None:
+        """Tag 7: how many physical display channels the device drives."""
+        return self.raw.get(7)
+
+    @property
+    def display_width(self) -> int | None:
+        """Tag 38: width of one physical display channel, in pixels."""
+        return self.raw.get(38)
+
+    @property
+    def display_height(self) -> int | None:
+        """Tag 39: height of one physical display channel, in pixels."""
+        return self.raw.get(39)
+
+    @property
     def display_state_crc(self) -> int | None:
         """Tag 9: the XXHash32 the device computed over its own 8-bit state image.
 

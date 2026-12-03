@@ -38,6 +38,7 @@ from .panels import (
     Panel,
     display_type_name,
     driver_for,
+    driver_for_size,
     panel_for,
 )
 from .tclv import (
@@ -86,6 +87,7 @@ __all__ = [
     "describe",
     "display_type_name",
     "driver_for",
+    "driver_for_size",
     "lookup",
     "name_of",
     "panel_for",
