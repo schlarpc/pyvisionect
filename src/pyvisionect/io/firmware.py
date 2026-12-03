@@ -184,6 +184,29 @@ def compatible(
     return out
 
 
+def _cached_build(row: Any) -> Build | None:
+    """One row of the on-disk list cache, or None if it is not well formed."""
+    if not isinstance(row, list) or len(row) != 9:
+        return None
+    text, *nums = row
+    if (
+        not isinstance(text, str)
+        or not 1 <= len(text) <= 8
+        or any(c not in "0123456789abcdef" for c in text)
+    ):
+        return None
+    if any(isinstance(n, bool) or not isinstance(n, int) or n < 0 for n in nums):
+        return None
+    return Build(
+        checksum=int(text, 16),
+        checksum_text=text,
+        version=(nums[0], nums[1], nums[2]),
+        hardware=(nums[3], nums[4], nums[5]),
+        hardware_name_id=nums[6],
+        display_id=nums[7],
+    )
+
+
 def _read_capped(resp: Any, limit: int) -> bytes:
     data = resp.read(limit + 1)
     if len(data) > limit:
@@ -236,19 +259,22 @@ class FirmwareRepository:
                 doc = json.loads(self._list_path.read_text(encoding="utf-8"))
                 if not isinstance(doc, dict) or doc.get("version") != CACHE_VERSION:
                     return
-                self._builds = [
-                    Build(
-                        checksum=int(r[0], 16),
-                        checksum_text=r[0],
-                        version=(r[1], r[2], r[3]),
-                        hardware=(r[4], r[5], r[6]),
-                        hardware_name_id=r[7],
-                        display_id=r[8],
-                    )
-                    for r in doc["builds"]
-                ]
-                self._etag = str(doc.get("etag") or "")
-                self._checked_at = float(doc.get("checked_at") or 0.0)
+                rows = doc["builds"]
+                etag = doc.get("etag") or ""
+                checked_at = doc.get("checked_at") or 0.0
+                if (
+                    not isinstance(rows, list)
+                    or not isinstance(etag, str)
+                    or isinstance(checked_at, bool)
+                    or not isinstance(checked_at, (int, float))
+                ):
+                    return
+                builds = [_cached_build(r) for r in rows]
+                if any(b is None for b in builds):
+                    return  # one bad row: the whole cache is suspect
+                self._builds = builds  # type: ignore[assignment]
+                self._etag = etag
+                self._checked_at = float(checked_at)
             except (OSError, ValueError, KeyError, TypeError, IndexError):
                 self._builds = None
 
@@ -261,11 +287,12 @@ class FirmwareRepository:
         """Whether the list should be asked for again now."""
         self._load()
         now = self._clock()
-        if self._refreshing:
-            return False
-        if self._failed_at and now - self._failed_at < FAILED_RETRY_S:
-            return False
-        return self._builds is None or now - self._checked_at >= LIST_MAX_AGE_S
+        with self._lock:
+            if self._refreshing:
+                return False
+            if self._failed_at and now - self._failed_at < FAILED_RETRY_S:
+                return False
+            return self._builds is None or now - self._checked_at >= LIST_MAX_AGE_S
 
     def refresh(self) -> bool:
         """Ask the repository for the list (conditionally). True when the

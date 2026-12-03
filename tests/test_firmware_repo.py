@@ -387,9 +387,38 @@ def test_invalid_repository_checksum_is_ignored(checksum):
     assert fwrepo.parse_list({"Firmwares": {"x": [entry(checksum, "7.3.4358")]}}) == []
 
 
-@pytest.mark.parametrize("document", [[], 1, {"version": 1, "builds": [None]}])
+GOOD_ROW = ["a529a106", 7, 3, 4358, 1, 1, 0, 8, 3255107884]
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        [],
+        1,
+        {"version": 1, "builds": [None]},
+        {"version": 1, "builds": "a529a106"},
+        {"version": 1, "builds": [GOOD_ROW[:8]]},
+        {"version": 1, "builds": [["A529A106", *GOOD_ROW[1:]]]},
+        {"version": 1, "builds": [["../x", *GOOD_ROW[1:]]]},
+        {"version": 1, "builds": [[*GOOD_ROW[:3], "4358", *GOOD_ROW[4:]]]},
+        {"version": 1, "builds": [[*GOOD_ROW[:7], True, GOOD_ROW[8]]]},
+        {"version": 1, "builds": [[*GOOD_ROW[:8], -1]]},
+        {"version": 1, "builds": [GOOD_ROW, [*GOOD_ROW[:3], 4.5, *GOOD_ROW[4:]]]},
+        {"version": 1, "builds": [GOOD_ROW], "etag": 5},
+        {"version": 1, "builds": [GOOD_ROW], "checked_at": "soon"},
+    ],
+)
 def test_malformed_disk_cache_is_ignored(tmp_path, document):
     (tmp_path / "list.json").write_text(json.dumps(document))
     repo = fwrepo.FirmwareRepository(tmp_path)
     assert repo.builds() is None
     assert repo.stale()
+
+
+def test_well_formed_disk_cache_is_used(tmp_path):
+    doc = {"version": 1, "etag": "x", "checked_at": 0, "builds": [GOOD_ROW]}
+    (tmp_path / "list.json").write_text(json.dumps(doc))
+    builds = fwrepo.FirmwareRepository(tmp_path).builds()
+    assert builds == [
+        fwrepo.Build(0xA529A106, "a529a106", (7, 3, 4358), (1, 1, 0), 8, 3255107884)
+    ]
