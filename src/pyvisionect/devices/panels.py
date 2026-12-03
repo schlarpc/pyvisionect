@@ -194,8 +194,15 @@ PANELS: dict[int, Panel] = {
     0x7FFFFFFD: Panel(80, 32, 1, "eink-generic"),
     1: Panel(600, 800, 1, "eink-generic"),
     6: Panel(1024, 758, 1, "eink-generic"),
-    # Joan 6, reported in issue #3. Not in the vendor's enum or SetupDisplaysType
-    # (so still DISPLAY_UNKNOWN by name); geometry confirmed on real hardware.
+    # Joan 6, reported in issue #3 and confirmed on real hardware. The vendor has
+    # no row for it (visionect/visionect-server-v3:9.2.0, sha256:7f666db9...,
+    # /opt/visionect/vss/bin/vss: no case in status.(*DisplayType).String /
+    # FwServerString, or in device-config.SetupDisplaysType), so it is
+    # DISPLAY_UNKNOWN there too. The vendor's default arm (config.go:267) uses
+    # the device-reported DisplayWidth/DisplayHeight and NumberOfSupportedDisplays,
+    # and for DISPLAY_UNKNOWN it picks the driver with
+    # common/v2.DriverForDisplay(w, h) (display-translations.go:72), which maps
+    # 1024x758 to type 6 -> "eink-generic". This row reproduces that result.
     0x501100EB: Panel(1024, 758, 1, "eink-generic"),
     2: Panel(1200, 825, 1, "eink-generic"),
     7: Panel(1200, 825, 1, "eink-generic"),
