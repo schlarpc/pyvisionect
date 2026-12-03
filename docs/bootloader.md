@@ -4,6 +4,12 @@ What a Visionect frame's bootloader says when it is flashed over the network,
 as measured from packet captures. `pyvisionect.bootloader` implements it
 without I/O; `pyvisionect.io.bootloader` drives it on asyncio streams.
 
+[firmware.md](firmware.md) describes the same protocol as the vendor gateway
+implements it (firmware protocol v3, `0xF0000002`): the `StartV3`, `Control`
+and `DataV2` structs, the flag bits and the container format. The field names
+below come from there. Where the capture disagrees with that reading, the
+capture wins, and firmware.md records the correction.
+
 ## Using the asyncio driver
 
 Load the file and install the handler before rebooting the chosen frame.
@@ -94,7 +100,8 @@ message below byte for byte, including the 232064-byte file the server relayed,
 which is identical to the body the Suite downloaded from the repository.
 
 All integers are little-endian. Every bootloader message starts with the word
-`0xF0000002` (bytes `02 00 00 f0`); the second word says what it is.
+`0xF0000002` (bytes `02 00 00 f0`, the firmware protocol v3 `Header.Version`);
+the second word (`Header.Type`) says what it is.
 
 ## The conversation
 
@@ -104,59 +111,60 @@ All integers are little-endian. Every bootloader message starts with the word
    straight to the normal protocol, so it is not every boot. Frames on Tesserae
    have rebooted normally without an answer, but a hello going unanswered has not
    been captured.
-2. **Hello**, frame to server, 88 bytes (22 words):
+2. **Hello** (the vendor's `StartV3`), frame to server, 88 bytes (22 words):
 
-   | word | value in the capture | meaning |
-   |---|---|---|
-   | 0 | `0xf0000002` | magic |
-   | 1 | 0 | kind: hello |
-   | 2 | `0x2cb91ed6` | checksum of the firmware running now (equals the repository's checksum for 7.4.4407) |
-   | 3 | `0xffffffff` | unknown |
-   | 4 | `0x000a0000` | unknown |
-   | 5-7 | `36002000 12473830 39333036` | the 12-byte hardware unique id |
-   | 8 | 0 | last 4 bytes of the 16-byte device id |
-   | 9-11 | 7, 4, 4407 | firmware major, minor, revision |
-   | 12-14 | 6, 3, 3830 | bootloader major, minor, revision |
-   | 15 | 8 | hardware name id |
-   | 16-18 | 1, 1, 0 | hardware major, minor, BOM |
-   | 19 | 0 | unknown |
-   | 20 | `0x1e` | unknown |
-   | 21 | `0xc205012c` | display id (the `DisplayType` of the normal status packet) |
+   | word | value in the capture | `StartV3` field | meaning |
+   |---|---|---|---|
+   | 0 | `0xf0000002` | `Header.Version` | magic |
+   | 1 | 0 | `Header.Type` | kind: hello (firmware.md's reading says 3; the capture says 0) |
+   | 2 | `0x2cb91ed6` | `FW` | checksum of the firmware running now (equals the repository's checksum for 7.4.4407) |
+   | 3 | `0xffffffff` | `HW` | hardware id word |
+   | 4 | `0x000a0000` | `Space` | bytes available for the image (655360) |
+   | 5-8 | `36002000 12473830 39333036 00000000` | `ID` | the 16-byte device id |
+   | 9-11 | 7, 4, 4407 | `FirmwareMajor/Minor/Revision` | firmware version |
+   | 12-14 | 6, 3, 3830 | `BootloaderMajor/Minor/Revision` | bootloader version |
+   | 15 | 8 | `HardwareNameID` | hardware name id |
+   | 16-18 | 1, 1, 0 | `HardwareMajor/Minor/Revision` | hardware version (the repository calls the last one BOM) |
+   | 19 | 0 | `HWFWInterface` | the status packet's `HardwareFirmwareIface` |
+   | 20 | `0x1e` | `HeartbeatInterval` | 30 |
+   | 21 | `0xc205012c` | `DisplayID` | display id (the `DisplayType` of the normal status packet) |
 
    The 16-byte device id that the normal protocol uses is bytes 20..35 (words 5
-   to 8): `36002000-1247-3830-3933-303600000000` for this frame. Bytes 16..19 are
-   not part of it. The field meanings were matched against the repository's
-   metadata and the normal status packet (firmware, hardware, display id and
-   checksum all agree); they were not confirmed against a log line.
-3. **Offer**, server to frame, 16 bytes: magic, `1`, `00 00 ff ff`, the target
-   firmware checksum (`06 a1 29 a5` for `a529a106`). No ack for it was seen.
+   to 8): `36002000-1247-3830-3933-303600000000` for this frame. The values
+   agree with the repository's metadata and the normal status packet (firmware,
+   hardware, display id and checksum). `Space` is what the vendor gateway checks
+   the image against ("no enough space on device"), and so does this module.
+3. **Offer**, server to frame, 16 bytes: a `Control` packet with
+   `PacketNumber` 0, `Ack` `0xffff`, and the target firmware checksum in `Info`
+   (`06 a1 29 a5` for `a529a106`). No reply to it was seen.
 4. **Firmware file**, relayed unchanged, one **record** at a time. A record is
-   a 24-byte header and a payload:
+   the 8-byte header, a 16-byte `DataV2`, and a payload:
 
-   | bytes | value | meaning |
-   |---|---|---|
-   | 0-3 | `02 00 00 f0` | magic |
-   | 4-7 | 2 | kind: record |
-   | 8-9 | 1..184 | block index |
-   | 10-11 | 9, once in most builds 8; 13 on the last | flags (meaning unknown) |
-   | 12-13 | 1616 on the first | payload length, so the record is `24 + length` bytes |
-   | 14-15 | 2020; 1452 on the last | unknown |
-   | 16-19 | 0..15 | unknown |
-   | 20-23 | | looks like ciphertext or a checksum |
+   | bytes | value | `DataV2` field | meaning |
+   |---|---|---|---|
+   | 0-3 | `02 00 00 f0` | `Header.Version` | magic |
+   | 4-7 | 2 | `Header.Type` | kind: record |
+   | 8-9 | 1..184 | `PacketNumber` | block index, 1-based |
+   | 10-11 | 9, once in most builds 8; 13 on the last | `Flags` | bit 0 LZ4, bit 2 last record, bit 3 encrypted |
+   | 12-13 | 1616 on the first | `PayloadLength` | so the record is `24 + length` bytes; always a multiple of 16 |
+   | 14-15 | 2020; 1452 on the last | `Uncompressed` | plaintext size of the block |
+   | 16-17 | 0..15 | `Payload` | cipher padding bytes |
+   | 18-19 | 0 | `Reserved` | |
+   | 20-23 | | `Checksum` | CRC-32 of the plaintext block |
 
-   The payload looks encrypted. The file is 184 records ending exactly at its
-   end (232064 bytes). Records are found by following the length field from byte
-   0, never by searching for the magic, which could occur in ciphertext. Record
-   sizes were 56 to 2040 bytes.
-5. **Stop and wait.** After each record the frame sends a 16-byte ack: magic,
-   `1`, the block index (uint16), `ff ff`, `00 00 00 00`. The server sends the
-   next record only after the ack. Acks came 27 ms to 1.16 s after the record (median 50 ms); three took
-   about a second (possibly flash erase).
+   The payload is AES-CBC under a fleet-wide key (firmware.md). The file is 184
+   records ending exactly at its end (232064 bytes). Records are found by
+   following the length field from byte 0, never by searching for the magic,
+   which could occur in ciphertext. Record sizes were 56 to 2040 bytes.
+5. **Stop and wait.** After each record the frame sends a 16-byte `Control`
+   ack: magic, `1`, the block index (uint16), `ff ff`, `00 00 00 00`. The server
+   sends the next record only after the ack. Acks came 27 ms to 1.16 s after the
+   record (median 50 ms); three took about a second (possibly flash erase).
    Offer to first record took 1.3 s, which was the Suite downloading the file.
-   Flag 8 is on one block of some builds (block 130 of 7.4.4407) and none of
-   others. The frame acked it like any other, 44 ms later, and the slowest ack in
-   that flash was 1.7 s.
-   The whole flash took about 13 s.
+   Flags 8 (encrypted, not LZ4: a block compression did not shrink) is on one
+   block of some builds (block 130 of 7.4.4407) and none of others. The frame
+   acked it like any other, 44 ms later, and the slowest ack in that flash was
+   1.7 s. The whole flash took about 13 s.
 6. After the last ack the Suite closed the connection with a TCP reset 4.6 ms
    later. The frame then booted the new firmware and connected on the normal
    protocol about 10 s later with connect reason "reboot".
@@ -169,26 +177,43 @@ v1 list lacks this display), JSON with ETag support, entries with
 
 ## What the module checks
 
-Wrong magic or kind, a hello or ack of the wrong size, an ack for any block but
-the one just sent (or a repeat), data the frame had no reason to send, a hello
-that does not arrive complete in time, a missing ack, a disconnect, and a file
-that does not walk (blocks 1..N with no gap, flags 8 or 9 and 13 on the last,
-ends exactly at the end of the file) are all errors. The asyncio driver refuses a bootloader other than 6.3 before sending an
-offer, and checks the device id, hardware revision, hardware name and display.
-Sans-io callers supply their own `accept_hello` policy. Nothing is retried.
+These are all errors: wrong magic or kind; a hello or ack of the wrong size; an
+ack for any block but the one just sent (or a repeat); data the frame had no
+reason to send before the last ack; a hello that does not arrive complete in
+time; no ack within 15 s (the vendor gateway's per-block timeout); a disconnect;
+a file larger than the hello's `Space`; and a file that does not walk. A file
+walks when its blocks are numbered 1..N with no gap, it ends exactly at the end
+of the file, every record has the encrypted bit, only the last has the
+last-record bit, no unknown bit is set, and every payload is whole 16-byte
+blocks with under 16 bytes of padding.
+
+Bytes after the last ack are reported as a `TrailingData` event and the
+transfer stays `DONE`, since every record was acknowledged.
+
+The asyncio driver refuses a bootloader other than 6.3 before sending an offer,
+and checks the device id, hardware revision, hardware name and display. It
+refuses a build without a SHA-256 pin unless `allow_unpinned=True`. Sans-io
+callers supply their own `accept_hello` policy. Nothing is retried.
 
 ## What is not known
 
-- What words 3, 4, 19, 20 of the hello, header bytes 10-11 and 14-23 of a record
-  mean. The module insists on the flag values 8, 9 and 13 because those are all
-  that published builds use; another build may use others and would be refused.
+- What the `HW` word means beyond "0 is unconfigured", and the record
+  `Checksum`'s exact role on the frame. Bits 1 and 4..15 of `Flags` have never
+  been seen, and a record using them is refused.
+- How a NACK is encoded. firmware.md's reading of the gateway treats
+  `Ack == 0xffff` as a NACK, but every ack in the capture carries `0xffff` with
+  `Info` 0, so that reading is inverted or incomplete. A NACK has never been
+  captured. The module stops on anything but the observed ack, where the vendor
+  gateway would resend the block up to 3 times.
 - Whether the firmware is signed or checksummed beyond what the frame checks
   itself, and how the repository's checksum is computed (it is not CRC32 or
-  Adler-32 of the file, nor of the payloads). The file is checked for structure. The repository client also checks SHA-256
-  pins for the two builds measured on hardware; other builds have no trusted
-  digest.
+  Adler-32 of the file, nor of the payloads; firmware.md argues it is the CRC-32
+  of the decrypted image). The file is checked for structure. The repository
+  client also checks SHA-256 pins for the two builds measured on hardware; other
+  builds have no trusted digest.
 - What the frame does if a flash is interrupted. It has never been observed. The
-  documented way out is the USB Configurator.
+  documented way out is the USB Configurator. (The vendor gateway resumes an
+  interrupted update from the last acknowledged block; this module does not.)
 - Whether the 1.3 s between offer and first record, or the reset (rather than a
   normal close) after the last ack, matter. Both mirror the capture. The file is
   fetched over plain HTTP with no signature to check, the same as the Suite does;

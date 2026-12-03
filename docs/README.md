@@ -79,6 +79,7 @@ See [usb-cli.md](usb-cli.md#help-is-not-a-complete-index).
 | [parameters.md](parameters.md) | TCLV configuration parameters: encoding, the three banks, the read-only set |
 | [imaging.md](imaging.md) | Encodings, bit packing, geometry, interlacing, dithering, the state checksum |
 | [firmware.md](firmware.md) | Firmware and bootloader transfer, the vendor firmware service, the encryption |
+| [bootloader.md](bootloader.md) | The app-firmware update as captured, and how to drive it with this library |
 | [usb-cli.md](usb-cli.md) | The USB serial console and the provisioning bootstrap |
 | [unknowns.md](unknowns.md) | What is still unresolved, and what would settle it |
 

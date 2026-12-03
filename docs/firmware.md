@@ -6,6 +6,11 @@ toolchain and the device's bootloader. What you *can* do is relay a vendor image
 because the container is fully understood. Whether you should is another matter — see
 [the warning](#should-a-reimplementation-do-this-at-all).
 
+This library now does relay one, opt-in: [bootloader.md](bootloader.md) is the protocol
+as captured from the vendor's Software Suite flashing a real frame, and the module that
+implements it. Where that capture contradicts the reading of the gateway below, the
+capture is marked here as a correction.
+
 ## Three transports, not one
 
 This is the most important structural fact, and it is easy to miss:
@@ -66,6 +71,12 @@ inside the protocol accepts `0xF0000000` too.
 | 1 | Control (ACK/NACK) | server → device |
 | 2 | Data (one firmware block) | server → device |
 | 3 | Start (the first packet) | device → server |
+
+> **Correction from the capture.** [W] On bootloader 6.3.3830 the Start packet arrives
+> with `Type = 0`, not 3. `Control` (`Type = 1`) also goes **device → server**: the frame
+> acks every block with one, and the server's first packet (its answer to Start) is a
+> `Control` too. `Data` is `Type = 2` as read. Whether the verifier described above is
+> misread or the 6.3 bootloader differs is [GAP]. See [bootloader.md](bootloader.md).
 
 Every packet on this connection is the 8-byte `Header` followed by a fixed-size body, read
 with little-endian binary decoding. It is **not** the normal `ProtocolHeader` /
@@ -203,6 +214,13 @@ type Control struct {
 Server-internal errors in the same package, never on the wire: `timed out`,
 `sent incomplete data`, `resend limit reached`, `invalid version`,
 `already in progress`. [D]
+
+> **Correction from the capture.** [W] Every ack the frame sent carried `Ack = 0xFFFF`
+> and `Info = 0`, block after block, and the flash completed — so `0xFFFF` is **not** a
+> NACK on the wire, and the reading above is inverted or incomplete. The server's answer
+> to Start was `Control{PacketNumber: 0, Ack: 0xFFFF, Info: <target firmware checksum>}`:
+> `Info` carries the requested image's CRC there, not a reason code. A real NACK has never
+> been captured, so its encoding is [GAP].
 
 ## The transfer state machine
 
@@ -625,15 +643,32 @@ once.** Do not re-run key searches without new information.
 
 ## Should a reimplementation do this at all?
 
-**Probably not.** The honest position:
+This section used to answer "probably not". The library now ships the app-firmware relay
+([bootloader.md](bootloader.md)), so the question is how narrowly. The risks have not
+gone away:
 
 - You cannot build an image, so there is nothing to gain beyond relaying a vendor blob.
-- Relaying a blob means handing a device an opaque payload it will write to its own flash,
-  with a container you reconstructed, over a path you cannot test without risking the only
-  hardware you have. The update is not transactional and there is no rollback packet.
-- The reference sign is already at the newest version its hardware revision can take, which
-  is a common situation given the catalogue shape.
+- Relaying a blob means handing a device an opaque payload it will write to its own flash.
+  The update is not transactional and there is no rollback packet.
+- Many signs are already at the newest version their hardware revision can take, given
+  the catalogue shape.
 
-If you implement anything here, implement the **read** side — parse the containers, read
-the catalogue, report to the user which version they are on and whether a newer one exists
-for their key. That is useful and risk-free. Leave the write path off by default.
+What changed is that the write path was measured rather than reconstructed: a capture of
+the vendor's Software Suite flashing a real frame, both directions, byte for byte, on one
+hardware revision and two builds. The implementation is kept to that envelope:
+
+- **Off by default.** `VisionectServer` answers a bootloader only when given an
+  `on_bootloader` callback; without one the frame gets no offer and boots as before.
+- **Only what was measured.** It refuses a bootloader other than 6.3, a device, hardware
+  revision, hardware name or display that does not match the chosen build, an image larger
+  than the Start packet's `Space`, and a file that does not walk cleanly.
+- **Only trusted files, unless told otherwise.** The two builds flashed in the capture
+  carry SHA-256 pins; anything else needs an explicit `allow_unpinned=True`, because the
+  vendor service is plain HTTP with nothing else to check a file against.
+- **No retries, no resume.** Unlike the vendor gateway, it stops on the first unexpected
+  message instead of resending or resuming. An interrupted flash is left to the vendor's
+  USB Configurator.
+
+The **read** side — parse the containers, read the catalogue, report which version a sign
+is on and whether a newer one exists for its key — remains useful and risk-free on its
+own, and is what `pyvisionect.io.firmware` provides without touching a device.
