@@ -491,6 +491,13 @@ class BootloaderSession:
             f"the frame closed the connection after block {self.acked} of {self.total}", now
         )
 
+    def abort(self, reason: str, now: float) -> list[Event]:
+        """Stop the transfer for a reason found outside the session, such as
+        a transport error. Does nothing once finished."""
+        if self.finished:
+            return []
+        return self._fail(reason, now)
+
     def advance(self, now: float) -> list[Event]:
         if self.finished or self._deadline is None or now < self._deadline:
             return []

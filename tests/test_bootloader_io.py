@@ -287,3 +287,50 @@ def test_a_failing_bootloader_handler_is_logged_counted_and_closed(caplog):
     failures = [r for r in caplog.records if "on_bootloader failed" in r.getMessage()]
     assert len(failures) == 1 and failures[0].exc_info[0] is RuntimeError
     assert not [r for r in caplog.records if r.name == "asyncio"]
+
+
+class _StuckWriter:
+    """A writer whose peer never reads: drain() never returns."""
+
+    def __init__(self):
+        self.transport = self
+        self.aborted = False
+
+    def write(self, data):
+        pass
+
+    async def drain(self):
+        await asyncio.Event().wait()
+
+    def abort(self):
+        self.aborted = True
+
+    def get_extra_info(self, name):
+        return None
+
+    async def wait_closed(self):
+        pass
+
+
+@pytest.mark.parametrize("error", ["timeout", "oserror"])
+def test_send_failures_are_reported_as_what_they_were(error):
+    async def scenario():
+        reader = asyncio.StreamReader()
+        reader.feed_data(REAL_HELLO)
+        writer = _StuckWriter()
+        if error == "oserror":
+            async def broken():
+                raise ConnectionResetError("reset by peer")
+            writer.drain = broken
+        session = await run_bootloader(
+            reader, writer, b"", firmware=DATA, build=BUILD, device_id=DEVICE_ID,
+            config=replace(CONFIG, ack_timeout_s=0.1),
+        )
+        assert session.state is bl.State.FAILED
+        assert writer.aborted
+        return session.error
+    reason = asyncio.run(asyncio.wait_for(scenario(), 5))
+    if error == "timeout":
+        assert reason.startswith("timed out sending to the frame")
+    else:
+        assert reason.startswith("connection error") and "reset by peer" in reason

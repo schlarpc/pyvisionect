@@ -486,3 +486,13 @@ def test_an_image_that_exactly_fits_is_offered() -> None:
     f = Frame(firmware(2))
     f.feed(bl.encode_hello(hello))
     assert f.session.state is bl.State.SETTLING
+
+
+def test_abort_fails_with_the_given_reason_once() -> None:
+    f = Frame(firmware(2))
+    f.feed(REAL_HELLO)
+    f.tick(1.1)
+    events = f.session.abort("timed out sending to the frame", f.t)
+    assert events == [bl.Failed("timed out sending to the frame", 0, True)]
+    assert f.session.error == "timed out sending to the frame"
+    assert f.session.abort("again", f.t) == []

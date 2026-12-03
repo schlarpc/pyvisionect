@@ -130,8 +130,22 @@ async def run_bootloader(
                     emit(session.feed_at(data, now))
                 emit(session.advance(now))
             await flush()
-        except (OSError, TimeoutError):
-            emit(session.feed_eof(clock()))
+        except TimeoutError:
+            # Only flush() can raise this: the frame stopped reading.
+            emit(
+                session.abort(
+                    f"timed out sending to the frame after block {session.acked} "
+                    f"of {session.total}",
+                    clock(),
+                )
+            )
+        except OSError as exc:
+            emit(
+                session.abort(
+                    f"connection error after block {session.acked} of {session.total}: {exc}",
+                    clock(),
+                )
+            )
         except asyncio.CancelledError:
             emit(session.feed_eof(clock()))
             raise
