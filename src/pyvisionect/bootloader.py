@@ -52,6 +52,7 @@ __all__ = [
     "HelloReceived",
     "OfferSent",
     "Record",
+    "TrailingData",
     "SessionConfig",
     "State",
     "encode_ack",
@@ -389,6 +390,14 @@ class Finished(Event):
 
 
 @dataclass(frozen=True)
+class TrailingData(Event):
+    """Bytes the frame sent after acknowledging the last block. They are
+    discarded; the transfer stays ``DONE``, since every record was acked."""
+
+    size: int
+
+
+@dataclass(frozen=True)
 class Failed(Event):
     reason: str
     blocks_acked: int
@@ -457,7 +466,7 @@ class BootloaderSession:
     def feed_at(self, data: bytes, now: float) -> list[Event]:
         if self.finished:
             if data and self.state is State.DONE:
-                return self._fail("the frame sent data after the last block", now)
+                return [TrailingData(len(data))]
             return []
         self._in += data
         events: list[Event] = []
@@ -579,12 +588,12 @@ class BootloaderSession:
         self.acked = ack.block
         events.append(BlockAcked(ack.block, self.total))
         if self.acked == self.total:
-            if self._in:
-                events.extend(self._fail("the frame sent data after the last block", now))
-                return False
             self.state = State.DONE
             self._deadline = None
             events.append(Finished(self.total))
+            if self._in:
+                events.append(TrailingData(len(self._in)))
+                self._in.clear()
             return False
         self._send_next(now)
         if self._in:

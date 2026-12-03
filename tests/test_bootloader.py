@@ -389,14 +389,23 @@ def test_disconnect_before_the_hello_fails() -> None:
     assert "before its hello" in f.session.error
 
 
-def test_data_after_the_last_ack_fails() -> None:
+def test_data_after_the_last_ack_is_reported_but_the_transfer_stays_done() -> None:
     f = Frame(firmware(1))
     f.feed(REAL_HELLO)
     f.tick(1.1)
     f.feed(bl.encode_ack(1))
     assert f.session.state is bl.State.DONE
-    f.feed(b"\x00")
-    assert f.session.state is bl.State.FAILED
+    assert f.feed(b"\x00") == [bl.TrailingData(1)]
+    assert f.session.state is bl.State.DONE and not f.session.error
+
+
+def test_data_alongside_the_last_ack_is_reported_but_the_transfer_stays_done() -> None:
+    f = Frame(firmware(1))
+    f.feed(REAL_HELLO)
+    f.tick(1.1)
+    events = f.feed(bl.encode_ack(1) + b"\x00\x00")
+    assert f.session.state is bl.State.DONE and f.session.acked == 1
+    assert events[-2:] == [bl.Finished(1), bl.TrailingData(2)]
 
 
 def test_a_session_refuses_a_file_that_does_not_walk() -> None:

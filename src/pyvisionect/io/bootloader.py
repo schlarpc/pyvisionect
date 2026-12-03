@@ -9,15 +9,18 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import socket
 import struct
 import time
 from collections.abc import Callable
 
-from ..bootloader import BootloaderSession, Event, Hello, SessionConfig, State
+from ..bootloader import BootloaderSession, Event, Hello, SessionConfig, State, TrailingData
 from .firmware import Build, RepositoryError
 
 __all__ = ["run_bootloader"]
+
+log = logging.getLogger(__name__)
 
 
 def _hello_refusal(build: Build, device_id: bytes, hello: Hello) -> str | None:
@@ -89,6 +92,14 @@ async def run_bootloader(
         )
 
         def emit(events: list[Event]) -> None:
+            for event in events:
+                if isinstance(event, TrailingData):
+                    log.warning(
+                        "bootloader for %s sent %d unexpected bytes after the last "
+                        "ack; the transfer is still complete",
+                        session.hello.uuid if session.hello else "?",
+                        event.size,
+                    )
             if events and on_events is not None:
                 on_events(events)
 

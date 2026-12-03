@@ -22,29 +22,6 @@ def record(index: int, flags: int, payload: bytes) -> bytes:
     return header + b"\0" * 4 + payload
 
 
-def test_trailing_bytes_with_last_ack_turn_done_into_failed():
-    fw = make_firmware([b"a" * 16])
-    s = bl.BootloaderSession(fw, 1, config=bl.SessionConfig(settle_s=0))
-    s.feed_at(REAL_HELLO, 0)
-    s.advance(0)
-    s.drain()
-    events = s.feed_at(bl.encode_ack(1) + b"\x00", 0.1)
-    assert s.acked == s.total == 1
-    assert s.state is bl.State.FAILED  # every record acked, yet reported FAILED
-    assert any(isinstance(e, bl.BlockAcked) for e in events)
-
-
-def test_data_after_done_flips_state_to_failed():
-    fw = make_firmware([b"a" * 16])
-    s = bl.BootloaderSession(fw, 1, config=bl.SessionConfig(settle_s=0))
-    s.feed_at(REAL_HELLO, 0)
-    s.advance(0)
-    s.feed_at(bl.encode_ack(1), 0.1)
-    assert s.state is bl.State.DONE
-    s.feed_at(b"x", 0.2)
-    assert s.state is bl.State.FAILED
-
-
 def test_handler_exception_is_not_logged_or_counted():
     async def scenario():
         async def boom(reader, writer, head):
