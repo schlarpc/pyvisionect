@@ -211,6 +211,19 @@ class ServerStats:
     docstring.
     """
 
+    bootloader_handled: int = 0
+    """Bootloader connections handed to ``on_bootloader``."""
+
+    bootloader_unhandled: int = 0
+    """Bootloader connections closed because no ``on_bootloader`` was set.
+
+    Non-zero means a frame rebooted into its bootloader and asked for firmware.
+    Unanswered, it gives up and boots its current firmware.
+    """
+
+    bootloader_failed: int = 0
+    """``on_bootloader`` callbacks that raised. The exception is logged."""
+
     # Both are counted *inside* any TLS tunnel, so they measure the protocol
     # rather than the wire: record framing and handshake traffic are excluded.
     bytes_in: int = 0
@@ -568,8 +581,21 @@ class VisionectServer:
             return
         if is_bootloader_hello(head):
             try:
-                if self.on_bootloader is not None:
-                    await self.on_bootloader(reader, writer, head)
+                if self.on_bootloader is None:
+                    self.stats.bootloader_unhandled += 1
+                    log.warning(
+                        "closing bootloader connection from %s: no on_bootloader "
+                        "handler, so no firmware is offered",
+                        peer,
+                    )
+                else:
+                    self.stats.bootloader_handled += 1
+                    log.info("bootloader connection from %s, handing to on_bootloader", peer)
+                    try:
+                        await self.on_bootloader(reader, writer, head)
+                    except Exception:
+                        self.stats.bootloader_failed += 1
+                        log.exception("on_bootloader failed for the connection from %s", peer)
             finally:
                 writer.close()
                 with contextlib.suppress(OSError):

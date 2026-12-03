@@ -137,6 +137,8 @@ def test_default_server_does_not_offer_firmware():
             await writer.drain()
             assert await asyncio.wait_for(reader.read(), 2) == b""
             assert not server.connections
+            assert server.stats.bootloader_unhandled == 1
+            assert server.stats.bootloader_handled == 0
         finally:
             await close_writer(writer)
             await server.close(abort=True)
@@ -257,3 +259,31 @@ def test_unpinned_builds_need_an_explicit_opt_in(allow, monkeypatch):
             await close_writer(writer)
             await server.close(abort=True)
     asyncio.run(asyncio.wait_for(scenario(), 5))
+
+
+def test_a_failing_bootloader_handler_is_logged_counted_and_closed(caplog):
+    async def scenario():
+        async def boom(reader, writer, head):
+            raise RuntimeError("handler failed")
+
+        server = VisionectServer(
+            on_events=lambda *_: None, on_bootloader=boom, host="127.0.0.1", port=0
+        )
+        await server.start()
+        port = server._server.sockets[0].getsockname()[1]
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            writer.write(REAL_HELLO)
+            await writer.drain()
+            assert await asyncio.wait_for(reader.read(), 2) == b""
+            assert server.stats.bootloader_handled == 1
+            assert server.stats.bootloader_failed == 1
+        finally:
+            await close_writer(writer)
+            await server.close(abort=True)
+
+    with caplog.at_level("INFO", logger="pyvisionect.io.tcp"):
+        asyncio.run(asyncio.wait_for(scenario(), 5))
+    failures = [r for r in caplog.records if "on_bootloader failed" in r.getMessage()]
+    assert len(failures) == 1 and failures[0].exc_info[0] is RuntimeError
+    assert not [r for r in caplog.records if r.name == "asyncio"]
