@@ -417,6 +417,9 @@ class VisionectServer:
         self._connections: dict[bytes, DeviceConnection] = {}
         self._writers: dict[bytes, asyncio.StreamWriter] = {}
         self._listeners: list[EventHandler] = []
+        # Every accepted socket's transport, so close() can shut them on a
+        # runtime whose asyncio.Server has no close_clients() (3.12).
+        self._transports: set[asyncio.BaseTransport] = set()
 
     @property
     def connections(self) -> dict[bytes, DeviceConnection]:
@@ -446,7 +449,7 @@ class VisionectServer:
         """
         try:
             self._server = await asyncio.start_server(
-                self._handle_client, self.host, self.port
+                self._accept, self.host, self.port
             )
         except OSError as exc:
             raise ListenError(self.host, self.port, exc) from exc
@@ -488,16 +491,19 @@ class VisionectServer:
             return
         server, self._server = self._server, None
         server.close()
-        # Python 3.13+ has both; guard anyway so the failure mode is a logged
-        # warning rather than an AttributeError during shutdown.
+        # Python 3.13+ has both close_clients() and abort_clients().
         closer = getattr(server, "abort_clients" if abort else "close_clients", None)
         if closer is not None:
             closer()
-        else:  # pragma: no cover - only on an unexpectedly old runtime
-            log.warning(
-                "asyncio.Server has no close_clients(); wait_closed() may hang "
-                "while a device holds its connection open"
-            )
+        else:
+            # Python 3.12's wait_closed() already waits for every connection,
+            # but close_clients() only arrived in 3.13, so close the
+            # transports we tracked ourselves. (3.11 does not wait at all.)
+            for transport in list(self._transports):
+                if abort and isinstance(transport, asyncio.WriteTransport):
+                    transport.abort()
+                else:
+                    transport.close()
         with contextlib.suppress(Exception):
             await server.wait_closed()
 
@@ -518,6 +524,16 @@ class VisionectServer:
                 break
             head += chunk
         return head
+
+    async def _accept(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+    ) -> None:
+        transport = writer.transport
+        self._transports.add(transport)
+        try:
+            await self._handle_client(reader, writer)
+        finally:
+            self._transports.discard(transport)
 
     async def _handle_client(
         self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
