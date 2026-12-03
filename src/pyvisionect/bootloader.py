@@ -103,25 +103,24 @@ class BootloaderError(ValueError):
 
 @dataclass(frozen=True)
 class Hello:
-    """The frame's first message, 22 words.
+    """The frame's first message: the 8-byte header and a ``StartV3`` body.
 
-    Word layout (index: meaning). Words marked "unknown" were constant in the
-    one capture; they are kept so nothing is silently dropped.
+    Word layout (index: meaning). Names follow the vendor gateway's ``StartV3``
+    struct in ``docs/firmware.md``; values are from the one capture.
 
     ====  =========================================================
     0     magic
     1     0 (message kind: hello)
-    2     checksum of the firmware the frame runs now
-    3     0xffffffff (unknown)
-    4     0x000a0000 (unknown; bytes 16..19)
-    5-7   the 12-byte hardware unique id (bytes 20..31)
-    8     0, the last four bytes of the 16-byte device id
+    2     ``FW``: checksum of the firmware the frame runs now
+    3     ``HW``: hardware id word (0xffffffff in the capture)
+    4     ``Space``: bytes available for the image (0x000a0000)
+    5-8   the 16-byte device id (bytes 20..35)
     9-11  firmware major, minor, revision
     12-14 bootloader major, minor, revision
     15    hardware name id
-    16-18 hardware major, minor, BOM
-    19    0 (unknown)
-    20    0x1e (unknown)
+    16-18 hardware major, minor, revision (BOM)
+    19    ``HWFWInterface`` (0)
+    20    ``HeartbeatInterval`` (0x1e)
     21    display id
     ====  =========================================================
     """
@@ -134,8 +133,11 @@ class Hello:
     hardware_name_id: int
     hardware: tuple[int, int, int]
     display_id: int
-    unknown: tuple[int, int, int, int, int]
-    """The unknown words, as (word 3, word 4, word 8, word 19, word 20)."""
+    space: int
+    """Bytes the frame has for the image."""
+    hardware_word: int = 0xFFFFFFFF
+    hw_fw_interface: int = 0
+    heartbeat_interval: int = 0x1E
 
     @property
     def uuid(self) -> str:
@@ -149,7 +151,8 @@ class Hello:
         hw = ".".join(map(str, self.hardware))
         return (
             f"firmware {fw} checksum {self.current_checksum:08x}, bootloader {bl}, "
-            f"hardware {hw} (name id {self.hardware_name_id}), display id {self.display_id}"
+            f"hardware {hw} (name id {self.hardware_name_id}), display id {self.display_id}, "
+            f"space {self.space}"
         )
 
 
@@ -183,28 +186,30 @@ def parse_hello(data: bytes) -> Hello:
         hardware_name_id=words[15],
         hardware=(words[16], words[17], words[18]),
         display_id=words[21],
-        unknown=(words[3], words[4], words[8], words[19], words[20]),
+        space=words[4],
+        hardware_word=words[3],
+        hw_fw_interface=words[19],
+        heartbeat_interval=words[20],
     )
 
 
 def encode_hello(hello: Hello) -> bytes:
     """Build a hello (for tests and simulators; the server never sends one)."""
-    w3, w4, w8, w19, w20 = hello.unknown
-    uid = hello.device_id
+    if len(hello.device_id) != 16:
+        raise BootloaderError(f"a device id is 16 bytes, got {len(hello.device_id)}")
     words = (
         MAGIC,
         _KIND_HELLO,
         hello.current_checksum,
-        w3,
-        w4,
-        *struct.unpack("<3I", uid[:12]),
-        w8,
+        hello.hardware_word,
+        hello.space,
+        *struct.unpack("<4I", hello.device_id),
         *hello.firmware,
         *hello.bootloader,
         hello.hardware_name_id,
         *hello.hardware,
-        w19,
-        w20,
+        hello.hw_fw_interface,
+        hello.heartbeat_interval,
         hello.display_id,
     )
     return struct.pack("<22I", *words)

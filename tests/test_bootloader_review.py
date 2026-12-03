@@ -45,12 +45,6 @@ def test_data_after_done_flips_state_to_failed():
     assert s.state is bl.State.FAILED
 
 
-def test_encode_hello_drops_device_id_tail():
-    hello = bl.parse_hello(REAL_HELLO)
-    odd = replace(hello, device_id=hello.device_id[:12] + b"\x01\x02\x03\x04")
-    assert bl.parse_hello(bl.encode_hello(odd)).device_id != odd.device_id
-
-
 def test_space_word_is_not_checked():
     # Word 4 is StartV3.Space per docs/firmware.md: 0x000a0000 = 655360 bytes.
     big = make_firmware([b"z" * 60000] * 11)  # ~660 KB, more than Space

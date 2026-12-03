@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import itertools
 import struct
+from dataclasses import replace
 
 import pytest
 
@@ -56,13 +57,25 @@ def test_real_hello_fields() -> None:
     assert hello.hardware_name_id == 8
     assert hello.hardware == (1, 1, 0)
     assert hello.display_id == 0xC205012C == 3255107884
-    assert hello.unknown == (0xFFFFFFFF, 0x000A0000, 0, 0, 0x1E)
+    assert hello.space == 0x000A0000
+    assert (hello.hardware_word, hello.hw_fw_interface, hello.heartbeat_interval) == (
+        0xFFFFFFFF,
+        0,
+        0x1E,
+    )
     assert hello.uuid == UUID
     assert "hardware 1.1.0" in hello.describe()
 
 
 def test_hello_round_trips() -> None:
     assert bl.encode_hello(bl.parse_hello(REAL_HELLO)) == REAL_HELLO
+
+
+def test_hello_round_trips_the_whole_device_id() -> None:
+    hello = replace(bl.parse_hello(REAL_HELLO), device_id=bytes(range(1, 17)))
+    assert bl.parse_hello(bl.encode_hello(hello)) == hello
+    with pytest.raises(bl.BootloaderError):
+        bl.encode_hello(replace(hello, device_id=bytes(15)))
 
 
 @pytest.mark.parametrize(
