@@ -496,3 +496,7 @@ def test_abort_fails_with_the_given_reason_once() -> None:
     assert events == [bl.Failed("timed out sending to the frame", 0, True)]
     assert f.session.error == "timed out sending to the frame"
     assert f.session.abort("again", f.t) == []
+
+
+def test_default_ack_timeout_matches_the_vendor_gateway() -> None:
+    assert bl.SessionConfig().ack_timeout_s == 15.0

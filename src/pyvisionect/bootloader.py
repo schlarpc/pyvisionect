@@ -359,9 +359,10 @@ class SessionConfig:
     """Pause between the offer and the first record. The Suite's was 1.3 s while
     it downloaded the file; whether the frame needs any is not known, so it is
     kept."""
-    ack_timeout_s: float = 30.0
-    """Longest to wait for one ack. The slowest observed was 1.2 s, on one build;
-    waiting costs little next to stopping a flash part way."""
+    ack_timeout_s: float = 15.0
+    """Longest to wait for one ack. 15 s is the vendor gateway's per-block reply
+    timeout (``docs/firmware.md``); the slowest ack observed was 1.7 s. Also
+    bounds how long the asyncio driver waits for a write to drain."""
 
 
 class Event:
