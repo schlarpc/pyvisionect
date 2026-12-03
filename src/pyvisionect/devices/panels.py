@@ -194,6 +194,9 @@ PANELS: dict[int, Panel] = {
     0x7FFFFFFD: Panel(80, 32, 1, "eink-generic"),
     1: Panel(600, 800, 1, "eink-generic"),
     6: Panel(1024, 758, 1, "eink-generic"),
+    # Joan 6, reported in issue #3. Not in the vendor's enum or SetupDisplaysType
+    # (so still DISPLAY_UNKNOWN by name); geometry confirmed on real hardware.
+    0x501100EB: Panel(1024, 758, 1, "eink-generic"),
     2: Panel(1200, 825, 1, "eink-generic"),
     7: Panel(1200, 825, 1, "eink-generic"),
     8: Panel(1200, 825, 1, "eink-generic"),

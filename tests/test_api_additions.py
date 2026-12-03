@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from pyvisionect.devices import panel_for
+from pyvisionect.devices import driver_for, panel_for
 from pyvisionect.devices.enums import PacketType
 from pyvisionect.packets import (
     DEVICE_IMAGE_FILES,
@@ -316,6 +316,17 @@ def test_panel_reports_whether_it_is_a_guess() -> None:
     assert (known.width, known.height, known.displays) == (
         ours.width, ours.height, ours.displays
     )
+
+
+def test_joan_6_display_type_is_recognised() -> None:
+    # Issue #3: the Joan 6 reports 0x501100EB, which used to fall through to
+    # the 32" default and get sent a 2880x640 image it rejects as out of bounds.
+    joan6 = panel_for(0x501100EB)
+    assert joan6.is_default is False
+    assert (joan6.canvas_width, joan6.canvas_height) == (1024, 758)
+    assert joan6.displays == 1
+    assert joan6.driver_spec.mirror is False
+    assert driver_for(0x501100EB).name == "eink-generic"
 
 
 def test_connect_reason_name() -> None:
