@@ -22,15 +22,6 @@ def record(index: int, flags: int, payload: bytes) -> bytes:
     return header + b"\0" * 4 + payload
 
 
-def test_last_block_uncompressed_is_refused():
-    # docs/firmware.md: bit0 = LZ4, bit2 = last, bit3 = encrypted. 0x08 is an
-    # encrypted block LZ4 did not shrink; the same can happen on the last block
-    # (0x0c), and walk_firmware refuses it.
-    data = record(1, 0x09, b"a" * 16) + record(2, 0x0C, b"b" * 16)
-    with pytest.raises(bl.BootloaderError):
-        bl.walk_firmware(data)
-
-
 def test_trailing_bytes_with_last_ack_turn_done_into_failed():
     fw = make_firmware([b"a" * 16])
     s = bl.BootloaderSession(fw, 1, config=bl.SessionConfig(settle_s=0))

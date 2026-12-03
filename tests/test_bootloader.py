@@ -408,3 +408,40 @@ def test_walk_still_needs_the_last_flag_on_the_last_record() -> None:
     last = len(bl.walk_firmware(data))
     with pytest.raises(bl.BootloaderError, match="flags"):
         bl.walk_firmware(_with_flags(data, last, bl.FLAGS_MORE_ALT))
+
+
+def _record(index: int, flags: int, payload: bytes, padding: int = 0) -> bytes:
+    header = struct.pack("<IIHHHHHHI", bl.MAGIC, 2, index, flags, len(payload), 2020, padding, 0, 0)
+    return header + payload
+
+
+def test_walk_reads_the_flags_as_bits() -> None:
+    # bit 0 LZ4, bit 2 last, bit 3 encrypted (docs/firmware.md). A last block
+    # that LZ4 did not shrink is 0x0c and is as valid as 0x0d.
+    data = _record(1, 0x09, bytes(16)) + _record(2, 0x08, bytes(16)) + _record(3, 0x0C, bytes(16))
+    assert [r.flags for r in bl.walk_firmware(data)] == [0x09, 0x08, 0x0C]
+
+
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (0x01, "not encrypted"),  # LZ4 but not encrypted
+        (0x19, "unknown flags"),  # bit 4
+        (0x0B, "unknown flags"),  # bit 1
+    ],
+)
+def test_walk_refuses_flags_outside_the_known_bits(flags, message) -> None:
+    data = _record(1, flags, bytes(16)) + _record(2, bl.FLAGS_LAST, bytes(16))
+    with pytest.raises(bl.BootloaderError, match=message):
+        bl.walk_firmware(data)
+
+
+def test_walk_refuses_a_payload_that_is_not_whole_cipher_blocks() -> None:
+    with pytest.raises(bl.BootloaderError, match="multiple of 16"):
+        bl.walk_firmware(_record(1, bl.FLAGS_LAST, bytes(17)))
+
+
+def test_walk_refuses_sixteen_or_more_bytes_of_padding() -> None:
+    assert bl.walk_firmware(_record(1, bl.FLAGS_LAST, bytes(16), padding=15))
+    with pytest.raises(bl.BootloaderError, match="padding"):
+        bl.walk_firmware(_record(1, bl.FLAGS_LAST, bytes(16), padding=16))

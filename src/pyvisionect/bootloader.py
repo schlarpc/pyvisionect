@@ -33,6 +33,9 @@ __all__ = [
     "FLAGS_LAST",
     "FLAGS_MORE",
     "FLAGS_MORE_ALT",
+    "FLAG_ENCRYPTED",
+    "FLAG_LAST",
+    "FLAG_LZ4",
     "HELLO_SIZE",
     "MAGIC",
     "MAGIC_BYTES",
@@ -72,12 +75,22 @@ _KIND_OFFER = 1  # also the ack
 _KIND_RECORD = 2
 _NO_BLOCK = 0xFFFF  # the constant that follows the block index in an offer or ack
 
-FLAGS_MORE = 0x0009
+FLAG_LZ4 = 0x0001
+"""Record flag bit 0: the payload is LZ4-compressed (``docs/firmware.md``)."""
+FLAG_LAST = 0x0004
+"""Record flag bit 2: the last record of the file."""
+FLAG_ENCRYPTED = 0x0008
+"""Record flag bit 3: the payload is encrypted. Set on every vendor record."""
+_FLAGS_KNOWN = FLAG_LZ4 | FLAG_LAST | FLAG_ENCRYPTED
+_CIPHER_BLOCK = 16
+
+FLAGS_MORE = FLAG_ENCRYPTED | FLAG_LZ4  # 0x09
 """Record flags word on nearly every record but the last."""
-FLAGS_MORE_ALT = 0x0008
-"""Also seen mid-file: once in most builds, never in others (7.4.4407 block 130).
-Its meaning isn't known. The frame acks it like any other (measured on 7.4.4407)."""
-FLAGS_LAST = 0x000D
+FLAGS_MORE_ALT = FLAG_ENCRYPTED  # 0x08
+"""An encrypted record LZ4 did not shrink, so it is stored uncompressed. Seen
+once in most builds, never in others (7.4.4407 block 130); the frame acks it like
+any other (measured on 7.4.4407)."""
+FLAGS_LAST = FLAG_ENCRYPTED | FLAG_LAST | FLAG_LZ4  # 0x0d
 """Record flags word on the last record."""
 
 
@@ -258,13 +271,16 @@ class Record:
 def walk_firmware(data: bytes) -> list[Record]:
     """Split a firmware file into its records using the header's length field.
 
-    A record is ``magic, 2, uint16 index, uint16 flags, uint16 length, ...``
-    with a 24-byte header, followed by ``length`` payload bytes; the next record
-    starts right after. The payload is opaque (it looks encrypted), so the magic
+    A record is a 24-byte header -- ``magic, 2`` then ``uint16 index, flags,
+    length, uncompressed, padding, reserved`` and a ``uint32`` CRC-32 of the
+    plaintext (``docs/firmware.md``) -- followed by ``length`` payload bytes;
+    the next record starts right after. The payload is encrypted, so the magic
     is never searched for. The walk is checked, not trusted: it must start at
-    byte 0, number the blocks 1..N with no gap, carry the flags words every
-    published build for this hardware uses (8 or 9, and 13 on the last), and
-    land exactly on the end of the file.
+    byte 0, number the blocks 1..N with no gap, and land exactly on the end of
+    the file. Each record's flags must have the encrypted bit (3) set, the
+    last-record bit (2) set on the last record only, the LZ4 bit (0) either
+    way, and no other bit. Each payload must be a whole number of 16-byte
+    cipher blocks, with fewer than 16 bytes of padding.
 
     Raises ``BootloaderError`` with the offset and the reason otherwise.
     """
@@ -279,7 +295,9 @@ def walk_firmware(data: bytes) -> list[Record]:
                 f"truncated: {total - offset} bytes left at offset {offset}, "
                 f"a record header is {RECORD_HEADER_SIZE}"
             )
-        magic, kind, index, flags, length = struct.unpack_from("<IIHHH", data, offset)
+        magic, kind, index, flags, length, _uncompressed, padding = struct.unpack_from(
+            "<IIHHHHH", data, offset
+        )
         if magic != MAGIC or kind != _KIND_RECORD:
             raise BootloaderError(f"no record header at offset {offset}")
         if index != len(records) + 1:
@@ -292,18 +310,25 @@ def walk_firmware(data: bytes) -> list[Record]:
                 f"truncated: block {index} needs {end - total} more bytes than the file has"
             )
         last = end == total
-        want = FLAGS_LAST if last else FLAGS_MORE
-        if flags != want and (last or flags != FLAGS_MORE_ALT):
-            note = (
-                " (last block)"
-                if last
-                else " (it is flagged as the last block but the file goes on)"
-                if flags == FLAGS_LAST
-                else ""
-            )
+        if flags & ~_FLAGS_KNOWN:
+            raise BootloaderError(f"block {index} has unknown flags bits in {flags:#06x}")
+        if not flags & FLAG_ENCRYPTED:
+            raise BootloaderError(f"block {index} has flags {flags:#06x}, not encrypted")
+        if last and not flags & FLAG_LAST:
             raise BootloaderError(
-                f"block {index} has flags {flags:#06x}, expected {want:#06x}{note}"
+                f"block {index} has flags {flags:#06x}, without the last-block bit (last block)"
             )
+        if not last and flags & FLAG_LAST:
+            raise BootloaderError(
+                f"block {index} has flags {flags:#06x} "
+                "(it is flagged as the last block but the file goes on)"
+            )
+        if length % _CIPHER_BLOCK:
+            raise BootloaderError(
+                f"block {index} payload is {length} bytes, not a multiple of {_CIPHER_BLOCK}"
+            )
+        if padding >= _CIPHER_BLOCK:
+            raise BootloaderError(f"block {index} claims {padding} bytes of padding")
         records.append(Record(index, offset, end - offset, flags))
         offset = end
     return records
